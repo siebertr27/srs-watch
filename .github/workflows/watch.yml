@@ -1,0 +1,47 @@
+name: public-site watch
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check public sites
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -u
+          URLS=(
+            "https://siebertrservices.com"
+            "https://storage.siebertrservices.com"
+            "https://srs-status.pages.dev"
+            "https://siebertr27.github.io/deal-watch/"
+            "https://abdl-watch.pages.dev"
+            "https://ny-lottery-lab.pages.dev"
+            "https://stretch-map.pages.dev"
+          )
+          FAILED=""
+          for u in "${URLS[@]}"; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$u") || code=000
+            if [ "$code" != "200" ]; then
+              FAILED="${FAILED}${u} -> HTTP ${code}\n"
+            fi
+          done
+          OPEN=$(gh issue list --repo "$REPO" --state open --search "Watch alert in:title" --json number -q '.[].number')
+          if [ -n "$FAILED" ]; then
+            printf 'These public checks failed at %s:\n\n%s' "$(date -u '+%Y-%m-%d %H:%M UTC')" "$FAILED" > body.md
+            if [ -n "$OPEN" ]; then
+              gh issue comment "$(echo "$OPEN" | head -1)" --repo "$REPO" --body-file body.md
+            else
+              gh issue create --repo "$REPO" --title "Watch alert $(date -u '+%Y-%m-%d %H:%M UTC')" --body-file body.md
+            fi
+          else
+            for n in $OPEN; do
+              gh issue close "$n" --repo "$REPO" --comment "All checks back to 200 at $(date -u '+%Y-%m-%d %H:%M UTC')."
+            done
+          fi
